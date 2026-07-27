@@ -1,7 +1,7 @@
 # Laravel Health Check
 
 [![Latest Version on Packagist](https://img.shields.io/packagist/v/javidev/laravel-health-check.svg?style=flat-square)](https://packagist.org/packages/javidev/laravel-health-check)
-[![GitHub Tests Action Status](https://img.shields.io/github/actions/workflow/status/javidev/laravel-health-check/run-tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/javidev/laravel-health-check/actions?query=workflow%3Arun-tests+branch%3Amain)
+[![GitHub Tests Action Status](https://img.shields.io/github/actions/workflow/status/javierDev03/laravel-health-check/run-tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/javierDev03/laravel-health-check/actions?query=workflow%3Arun-tests+branch%3Amain)
 [![PHPStan](https://img.shields.io/badge/PHPStan-level%206-brightgreen.svg?style=flat-square)](https://phpstan.org)
 [![Total Downloads](https://img.shields.io/packagist/dt/javidev/laravel-health-check.svg?style=flat-square)](https://packagist.org/packages/javidev/laravel-health-check)
 [![License](https://img.shields.io/badge/license-MIT-brightgreen.svg?style=flat-square)](LICENSE.md)
