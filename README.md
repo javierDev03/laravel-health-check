@@ -384,7 +384,7 @@ If you discover a security-related issue, please open a **private GitHub securit
 
 ## Credits
 
-- [JaviDev](https://github.com/javidev)
+- [JaviDev](https://github.com/JavierDev03)
 - [All Contributors](../../contributors)
 
 ## License
