@@ -2,10 +2,14 @@
 
 [![Latest Version on Packagist](https://img.shields.io/packagist/v/javidev/laravel-health-check.svg?style=flat-square)](https://packagist.org/packages/javidev/laravel-health-check)
 [![GitHub Tests Action Status](https://img.shields.io/github/actions/workflow/status/javidev/laravel-health-check/run-tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/javidev/laravel-health-check/actions?query=workflow%3Arun-tests+branch%3Amain)
+[![PHPStan](https://img.shields.io/badge/PHPStan-level%206-brightgreen.svg?style=flat-square)](https://phpstan.org)
 [![Total Downloads](https://img.shields.io/packagist/dt/javidev/laravel-health-check.svg?style=flat-square)](https://packagist.org/packages/javidev/laravel-health-check)
 [![License](https://img.shields.io/badge/license-MIT-brightgreen.svg?style=flat-square)](LICENSE.md)
 
-Check the health of your Laravel application — database, cache, queue, and storage — with a single Artisan command.
+**Know if your Laravel app is actually healthy — in one Artisan command.**
+
+Database down? Redis unreachable? S3 failing writes? Queue stuck?  
+Stop guessing. Run `app:health` and get a clear, timed report in seconds.
 
 ```bash
 php artisan app:health
@@ -20,30 +24,77 @@ php artisan app:health
 | Database | ✔ OK   | Connection OK (mysql)                  | 4.2 ms |
 | Cache    | ✔ OK   | Write/read OK (driver: redis)          | 1.1 ms |
 | Queue    | ✔ OK   | Connection 'redis' OK (0 pending jobs) | 2.8 ms |
-| Storage  | ✔ OK   | Write/read OK (disk: local)            | 0.9 ms |
+| Storage  | ✔ OK   | Write/read OK (disk: s3)               | 89 ms  |
 +----------+--------+----------------------------------------+--------+
 
   All good (4/4)
 ```
 
-## Support us
+> **Requires [PHP 8.1+](https://php.net/releases/)** and **[Laravel 10+](https://laravel.com/docs)**.
 
-If this package saves you time, consider starring the repo. It helps others discover it.
+---
 
-## Requirements
+## Why this package?
 
-- PHP **8.1+**
-- Laravel **10**, **11**, or **12**
+Production incidents rarely start in your controllers. They start when **MySQL refuses connections**, **Redis dies**, **S3 times out**, or the **queue connection breaks**.
+
+This package gives you a battle-ready way to:
+
+| Without this package | With `laravel-health-check` |
+|----------------------|-----------------------------|
+| SSH in and poke each service manually | One command, one report |
+| Write ad-hoc scripts per project | Install once, reuse everywhere |
+| Guess what failed in CI / Docker | Exit code `1` when something is broken |
+| Build custom JSON for monitors | `--json` out of the box |
+
+Built for developers who ship Laravel apps and want **zero-friction observability** at the infrastructure layer.
+
+---
+
+## Features
+
+- **One command** — `php artisan app:health` checks DB, cache, queue & storage
+- **Beautiful console output** — status, detail message, and duration per check
+- **JSON mode** — pipe into uptime tools, dashboards, or HTTP endpoints
+- **Fail-fast for CI & containers** — `--fail-on-error` exits `1` on any failure
+- **Zero extra config** — uses your existing Laravel `database`, `cache`, `queue`, and `filesystems` config
+- **Safe by default** — probe keys/files are always cleaned up (`try/finally`)
+- **Fluent API** — `DatabaseCheck::new()->connection('mysql')`
+- **Programmatic runner** — inject `HealthChecker` anywhere in your app
+- **Extensible** — write custom checks in ~15 lines with `AbstractCheck`
+- **Production-grade internals** — `final` classes, enums, `hrtime` timing, PHPStan level 6, Pint, CI
+
+---
+
+## Table of contents
+
+- [Installation](#installation)
+- [Usage](#usage)
+- [Configuration](#configuration)
+- [Available checks](#available-checks)
+- [Programmatic usage](#programmatic-usage)
+- [Custom checks](#custom-checks)
+- [Scheduling](#scheduling)
+- [CI / Docker / Kubernetes](#ci--docker--kubernetes)
+- [Architecture](#architecture)
+- [Testing](#testing)
+- [Changelog](#changelog)
+- [Contributing](#contributing)
+- [Security](#security-vulnerabilities)
+- [Credits](#credits)
+- [License](#license)
+
+---
 
 ## Installation
 
-You can install the package via Composer:
+Install via Composer:
 
 ```bash
 composer require javidev/laravel-health-check
 ```
 
-Laravel will auto-discover the service provider. No manual registration required.
+Laravel auto-discovers the service provider. **No manual registration required.**
 
 ### Publish the config (optional)
 
@@ -51,11 +102,11 @@ Laravel will auto-discover the service provider. No manual registration required
 php artisan vendor:publish --tag=health-check-config
 ```
 
-This will publish `config/health-check.php`, where you can enable, disable, or reorder checks.
+This publishes `config/health-check.php` so you can enable, disable, or reorder checks.
 
 ### Local / path development
 
-If you are developing the package locally, add a path repository to your application's `composer.json`:
+Developing the package locally? Add a path repository to your app's `composer.json`:
 
 ```json
 {
@@ -71,25 +122,25 @@ If you are developing the package locally, add a path repository to your applica
 }
 ```
 
-Then run:
-
 ```bash
 composer update javidev/laravel-health-check
 ```
 
+---
+
 ## Usage
 
-### Run a health check
+### Console report
 
 ```bash
 php artisan app:health
 ```
 
-Each registered check runs in sequence. The command prints a table with the service name, status, detail message, and duration.
+Runs every registered check and prints a table with service name, status, detail, and duration in milliseconds.
 
 ### JSON output
 
-Useful for uptime monitors, dashboards, or piping into other tools:
+Perfect for uptime monitors, external dashboards, or your own `/health` endpoint:
 
 ```bash
 php artisan app:health --json
@@ -103,28 +154,35 @@ php artisan app:health --json
         "status": "ok",
         "message": "Connection OK (mysql)",
         "duration_ms": 4.21
+    },
+    {
+        "name": "Cache",
+        "ok": true,
+        "status": "ok",
+        "message": "Write/read OK (driver: redis)",
+        "duration_ms": 1.08
     }
 ]
 ```
 
 ### Fail on error
 
-Exit with code `1` when any check fails — ideal for CI, cron, and container healthchecks:
+Exit with code `1` when any check fails — ideal for CI pipelines, cron jobs, and container healthchecks:
 
 ```bash
 php artisan app:health --fail-on-error
 ```
 
-| Situation        | Exit code |
-|------------------|-----------|
-| All checks pass  | `0`       |
-| One or more fail | `1`       |
+| Situation | Exit code |
+|-----------|-----------|
+| All checks pass | `0` |
+| One or more fail | `1` |
 
 Without `--fail-on-error`, the command always exits `0` so you can still inspect the report.
 
-## Configuration
+---
 
-The published config file looks like this:
+## Configuration
 
 ```php
 // config/health-check.php
@@ -139,7 +197,9 @@ return [
 ];
 ```
 
-Remove any check you do not need. Add your own classes that extend `AbstractCheck` (or implement `HealthCheck`).
+Remove what you don't need. Add your own checks that extend `AbstractCheck` (or implement `HealthCheck`).
+
+---
 
 ## Available checks
 
@@ -147,14 +207,18 @@ Remove any check you do not need. Add your own classes that extend `AbstractChec
 |-------|--------------|----------------|
 | **Database** | Opens a connection and runs `select 1` | `->connection('mysql')` |
 | **Cache** | Writes, reads, and deletes a probe key | `->store('redis')` |
-| **Queue** | Resolves the queue connection and reports size | `->connection('redis')` |
+| **Queue** | Resolves the connection and reports pending jobs | `->connection('redis')` |
 | **Storage** | Writes, reads, and deletes a probe file | `->disk('s3')` |
 
-Checks use your application's existing Laravel configuration by default. Probe keys/files are always cleaned up, even when a check fails.
+All checks respect your existing Laravel configuration (`database.default`, `cache.default`, `queue.default`, `filesystems.default`).
+
+Probe keys and files are **always cleaned up**, even when a check fails mid-way.
+
+---
 
 ## Programmatic usage
 
-Run checks from anywhere in your app:
+Use the same engine outside Artisan — controllers, jobs, Octane, whatever you need:
 
 ```php
 use JaviDev\HealthCheck\HealthChecker;
@@ -167,15 +231,18 @@ $report = app(HealthChecker::class)->run([
 ]);
 
 if (! $report->ok()) {
-    // notify, abort, etc.
+    logger()->critical('Health check failed', $report->toArray());
+    // notify Slack, abort deploy, etc.
 }
 
-$report->toArray(); // ready for JSON APIs
+return response()->json($report->toArray());
 ```
 
-## Writing custom checks
+---
 
-Extend `AbstractCheck` — timing and exception handling are free:
+## Custom checks
+
+Extend `AbstractCheck` — timing and exception handling are handled for you:
 
 ```php
 <?php
@@ -184,9 +251,9 @@ declare(strict_types=1);
 
 namespace App\HealthChecks;
 
+use Illuminate\Support\Facades\Http;
 use JaviDev\HealthCheck\Checks\AbstractCheck;
 use JaviDev\HealthCheck\Checks\HealthCheckResult;
-use Illuminate\Support\Facades\Http;
 
 final class MeilisearchCheck extends AbstractCheck
 {
@@ -209,7 +276,7 @@ final class MeilisearchCheck extends AbstractCheck
 }
 ```
 
-Register it in `config/health-check.php`:
+Register it:
 
 ```php
 'checks' => [
@@ -218,24 +285,13 @@ Register it in `config/health-check.php`:
 ],
 ```
 
-## Architecture
-
-```
-app:health (Command)
-    └── HealthChecker          // resolves & runs checks
-            └── HealthCheckReport
-                    └── HealthCheckResult[]
-                            └── CheckStatus enum
-```
-
-- **Command** — presentation only (table / JSON / exit codes)
-- **HealthChecker** — orchestration and validation
-- **AbstractCheck** — shared timing via `hrtime`, catch-all safety net
-- **Checks** — one responsibility each, `final`, fluent where useful
+---
 
 ## Scheduling
 
-In Laravel 11+ (`routes/console.php`):
+Keep an eye on production every few minutes.
+
+**Laravel 11+** (`routes/console.php`):
 
 ```php
 use Illuminate\Support\Facades\Schedule;
@@ -243,7 +299,7 @@ use Illuminate\Support\Facades\Schedule;
 Schedule::command('app:health --fail-on-error')->everyFiveMinutes();
 ```
 
-In Laravel 10 (`app/Console/Kernel.php`):
+**Laravel 10** (`app/Console/Kernel.php`):
 
 ```php
 protected function schedule(Schedule $schedule): void
@@ -252,19 +308,25 @@ protected function schedule(Schedule $schedule): void
 }
 ```
 
-## Continuous integration
+---
+
+## CI / Docker / Kubernetes
+
+### GitHub Actions
 
 ```yaml
-- name: Health check
+- name: Application health check
   run: php artisan app:health --fail-on-error
 ```
 
-## Docker / Kubernetes
+### Dockerfile
 
 ```dockerfile
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
   CMD php artisan app:health --fail-on-error || exit 1
 ```
+
+### Docker Compose
 
 ```yaml
 healthcheck:
@@ -274,14 +336,39 @@ healthcheck:
   retries: 3
 ```
 
+---
+
+## Architecture
+
+Clean separation of concerns — the command never owns business logic:
+
+```
+app:health (Command)          ← presentation only
+    └── HealthChecker         ← resolves & runs checks
+            └── HealthCheckReport
+                    └── HealthCheckResult[]
+                            └── CheckStatus (enum)
+```
+
+| Piece | Responsibility |
+|-------|----------------|
+| **Command** | Table / JSON / exit codes |
+| **HealthChecker** | Orchestration + validation |
+| **AbstractCheck** | Shared `hrtime` timing + safety net |
+| **Checks** | One job each — `final`, fluent, focused |
+
+---
+
 ## Testing
 
 ```bash
 composer test        # PHPUnit
-composer lint        # Pint
-composer analyse     # PHPStan
+composer lint        # Laravel Pint
+composer analyse     # PHPStan level 6
 composer check       # all of the above
 ```
+
+---
 
 ## Changelog
 
@@ -289,11 +376,11 @@ Please see [CHANGELOG](CHANGELOG.md) for more information on what has changed re
 
 ## Contributing
 
-Please see [CONTRIBUTING](CONTRIBUTING.md) for details.
+Please see [CONTRIBUTING](CONTRIBUTING.md) for details. Pull requests are welcome.
 
 ## Security Vulnerabilities
 
-If you discover any security-related issues, please open a private GitHub security advisory instead of using the issue tracker.
+If you discover a security-related issue, please open a **private GitHub security advisory** instead of using the issue tracker.
 
 ## Credits
 
